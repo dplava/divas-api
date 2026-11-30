@@ -40,7 +40,7 @@ def identify(verb):
     ET.SubElement(identify, "protocolVersion").text = "2.0"
     ET.SubElement(identify, "earliestDatestamp").text = time.strftime("%Y-%m-%dT%H:%M:%SZ", modified)
     ET.SubElement(identify, "deletedRecord").text = "no"
-    ET.SubElement(identify, "granularity").text = "YYYY-MM-DDThh:mm:ssZ"  
+    ET.SubElement(identify, "granularity").text = "YYYY-MM-DD"  
     ET.SubElement(identify, "adminEmail").text = config["admin_email"]
     
     root.append(identify)
@@ -60,10 +60,6 @@ def list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate,
     
     root = construct_dom(verb, metadataPrefix=metadataPrefix)
     
-    #extract setSpect from resumptionToken
-    if len(resumptionToken) > 0:
-        setSpec = resumptionToken.split("/")[0]
-    
     file_list = get_file_list(setSpec, fromDate, untilDate)
     
     if len(file_list) > 0:
@@ -73,14 +69,19 @@ def list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate,
         
         #if there are more files than the ROWS constant, then split into number of rows, with an index established by the resumptionToken, which should be an integer value
         if total > ROWS:
-            start = int(resumptionToken.split("/")[1]) if len(resumptionToken) > 0 else 0
+            start = int(resumptionToken.split("/")[4]) if len(resumptionToken) > 0 else 0
             end = start + ROWS
                 
             generate_items(verb, metadataPrefix, node, file_list[start:end])
             
             #add resumptionToken if there are more pages to harvest
-            if start + ROWS < total:        
-                resumptionToken = f"{setSpec}/{end}"
+            if start + ROWS < total:
+                
+                #convert epoch from and until into ISO date
+                from_iso = time.strftime('%Y-%m-%d', time.gmtime(fromDate))
+                until_iso = time.strftime('%Y-%m-%d', time.gmtime(untilDate))
+            
+                resumptionToken = f"{metadataPrefix}/{setSpec}/{from_iso}/{until_iso}/{end}"
             else:
                 resumptionToken = ''
             
@@ -386,7 +387,8 @@ def process_xml_file(path, metadataPrefix):
                 try:
                     e = parse_edtf(date_string)
                 except:
-                    warn(f"Warning: {date} is not valid EDTF")   
+                    #print(f"Warning: {date_string} is not valid EDTF")
+                    ET.SubElement(cho, "dc:date").text = date_string               
                 else:
                     fromDate = struct_time_to_date(e.lower_strict())
                     toDate = struct_time_to_date(e.upper_strict())
@@ -440,7 +442,8 @@ def validate_dateTime(dt_str, prop):
     except ValueError:
         return False
 
-def validate_token(resumptionToken, fromDate, untilDate):
+#validate the resumption token. the format of the resumptionToken is {metadataPrefix}/{setSpec}/{from}/{until}/{start: int}
+def validate_token(resumptionToken):
 
     #resumptionToken_valid is True unless invalidated by the following conditions
     resumptionToken_valid = True
@@ -449,11 +452,32 @@ def validate_token(resumptionToken, fromDate, untilDate):
         pieces = resumptionToken.split("/")
         
         try:
-            int(pieces[1])
+            int(pieces[4])
         except:
             resumptionToken_valid = False
         else:
-            setSpec = pieces[0]
+            metadataPrefix = pieces[0]
+            setSpec = pieces[1]
+            
+            #validate dates
+            if len(pieces[2]) > 0:
+                fromDate_valid = validate_dateTime(pieces[2], 'from')
+                if fromDate_valid == True:                    
+                    fromDate = 0 if pieces[2] == "1970-01-01" else isoparse(pieces[2]).timestamp()
+                else:
+                    resumptionToken_valid = False
+            else:
+                fromDate = 0                    
+                    
+            if len(pieces[3]) > 0:
+                untilDate_valid = validate_dateTime(pieces[3], 'until')
+                if untilDate_valid == True:
+                    untilDate = isoparse(pieces[3]).timestamp()
+                else:
+                    resumptionToken_valid = False
+            else:
+                untilDate = time.time() 
+            
             file_list = get_file_list(setSpec, fromDate, untilDate)
             
             if len(file_list) == 0:
@@ -500,8 +524,8 @@ def main():
         untilDate = time.time() 
         
         
-    #validate resumptionToken to ensure it is an integer    
-    resumptionToken_valid = validate_token(resumptionToken, fromDate, untilDate)
+    #validate resumptionToken components    
+    resumptionToken_valid = validate_token(resumptionToken)
  
     #evaluate verb parameter to determine the particular OAI-PMH XML response
     if verb:
@@ -529,6 +553,15 @@ def main():
                 dom = error(verb, code="badArgument", message = "until parameter is an invalid ISO dateTime")
             elif len(resumptionToken) > 0 and resumptionToken_valid == False:
                 dom = error(verb, code="badResumptionToken", message = "The value of the resumptionToken argument is invalid or expired.")
+            elif len(resumptionToken) > 0 and resumptionToken_valid == True:
+                #extract arguments from resumptionToken string
+                pieces = resumptionToken.split("/")                
+                metadataPrefix = pieces[0]
+                setSpec = pieces[1]
+                fromDate = 0 if pieces[2] == "1970-01-01" else isoparse(pieces[2]).timestamp()
+                untilDate = isoparse(pieces[3]).timestamp()
+                
+                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, resumptionToken)
             else:
                 dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, resumptionToken)
         else:

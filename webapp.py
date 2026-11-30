@@ -51,8 +51,8 @@ def oai_pmh():
         untilDate_valid = True
         untilDate = time.time()        
     
-    #validate both the setSpec path (if applicable) and next page integer
-    resumptionToken_valid = validate_token(resumptionToken, fromDate, untilDate)
+    #validate resumptionToken components    
+    resumptionToken_valid = validate_token(resumptionToken)
  
     #evaluate verb parameter to determine the particular OAI-PMH XML response
     if verb:
@@ -80,6 +80,15 @@ def oai_pmh():
                 dom = error(verb, code="badArgument", message = "until parameter is an invalid ISO dateTime")
             elif len(resumptionToken) > 0 and resumptionToken_valid == False:
                 dom = error(verb, code="badResumptionToken", message = "The value of the resumptionToken argument is invalid or expired.")
+            elif len(resumptionToken) > 0 and resumptionToken_valid == True:
+                #extract arguments from resumptionToken string
+                pieces = resumptionToken.split("/")                
+                metadataPrefix = pieces[0]
+                setSpec = pieces[1]
+                fromDate = 0 if pieces[2] == "1970-01-01" else isoparse(pieces[2]).timestamp()
+                untilDate = isoparse(pieces[3]).timestamp()
+                
+                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, resumptionToken)
             else:
                 dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, resumptionToken)
         else:
