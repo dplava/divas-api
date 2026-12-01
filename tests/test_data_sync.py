@@ -1,12 +1,16 @@
 import os, subprocess
+import xml.etree.ElementTree as ET
 
 import pytest
 
 import data_sync
+import generate_oai_xml as g
 import settings
 import webapp
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "data", "vamve", "06_01_008136.xml")
+
+NS = {"oai": g.OAI_NS}
 
 T1 = "2020-01-01T00:00:00Z"
 T2 = "2022-06-01T00:00:00Z"
@@ -52,6 +56,7 @@ def env(tmp_path, monkeypatch):
     org.mkdir()
     data = tmp_path / "data"
     monkeypatch.setattr(settings, "DATA_DIR", str(data))
+    monkeypatch.setattr(g, "DATA_DIR", str(data))
     monkeypatch.setitem(settings.config, "github_org_url", str(org))
     monkeypatch.setitem(settings.config, "repositories", ["alpha"])
     return org, data, tmp_path
@@ -158,3 +163,39 @@ def test_healthcheck_reports_sync_status(env):
     assert resp.status_code == 200
     assert resp.json["last_sync"]["ok"] is True
 
+
+def test_endpoint_serves_commit_times_and_sees_each_sync(env):
+    org, data, tmp = env
+    client = webapp.app.test_client()
+    r = Remote(org, "alpha", tmp)
+    for f in ("a", "b", "c"):
+        r.write(f"coll/{f}.xml")
+    r.commit(T1); r.push()
+    assert data_sync.sync_all()
+    #populate the endpoint's file cache, which the next sync must invalidate
+    resp = client.get("/oai?verb=ListIdentifiers&metadataPrefix=dplava")
+    assert len(ET.fromstring(resp.data).findall(".//oai:header", NS)) == 3
+
+    (r.work / "coll/b.xml").write_text(open(r.work / "coll/b.xml").read() + "\n")
+    (r.work / "coll/c.xml").unlink()
+    r.write("coll/d.xml")
+    r.commit(T3); r.push()
+    assert data_sync.sync_all()
+
+    resp = client.get("/oai?verb=ListIdentifiers&metadataPrefix=dplava")
+    headers = {h.findtext("oai:identifier", namespaces=NS): h.findtext("oai:datestamp", namespaces=NS)
+               for h in ET.fromstring(resp.data).iterfind(".//oai:header", NS)}
+    assert headers == {
+        f"{g.PREFIX}:alpha:coll:a": "2020-01-01T00:00:00Z",
+        f"{g.PREFIX}:alpha:coll:b": "2024-03-15T12:30:00Z",
+        f"{g.PREFIX}:alpha:coll:d": "2024-03-15T12:30:00Z",
+    }
+
+
+def test_status_file_is_not_served_as_a_record(env):
+    org, data, tmp = env
+    r = Remote(org, "alpha", tmp)
+    r.write("a.xml"); r.commit(T1); r.push()
+    data_sync.sync_all()
+    resp = webapp.app.test_client().get("/oai?verb=ListSets")
+    assert [e.text for e in ET.fromstring(resp.data).iterfind(".//oai:setSpec", NS)] == ["alpha"]

@@ -9,7 +9,7 @@ This API works by deploying the Digital Virginias Github repositories to a centr
 **webapp.py**: This is a Flask webapp that maps the API to /oai. It includes the functions from generate_oai_xml.py for generating the output XML from the OAI-PMH endpoint.
 
 ## Metadata Formats
-In the first phase, the OAI-PMH endpoint supports the `dplava` metadataPrefix, which will output the Digital Virginias Dublin Core metadata application profile verbatim from the XML file stored on the filesystem. Ultimately, more formats can be implemented that include minor normalization or transformation to improve quality and interoperability upon harvest into DPLA.
+The `dplava` metadataPrefix outputs the Digital Virginias Dublin Core metadata application profile verbatim from the XML file stored on the filesystem. The `dpla_map` metadataPrefix transforms it into the [DPLA Metadata Application Profile](https://pro.dp.la/hubs/metadata-application-profile): an `ore:Aggregation` and a `dpla:SourceResource`, with EDTF dates expanded to `edm:TimeSpan`s, DCMI types as URIs, and IIIF thumbnails as `edm:WebResource`s. A record that cannot be transformed (one without `edm:isShownAt` or `dcterms:provenance`) is reported as `cannotDisseminateFormat` by GetRecord and skipped by ListRecords, with a warning in the log. Each format is an entry in `METADATA_FORMATS` in generate_oai_xml.py.
 
 ## Deployment
 1. Create a folder in the filesystem and download all dplava Github repositories, except for the University of Virginia, which will have a different workflow (and also has an incompatible directory structure), for example, `/opt/dplava/data`
@@ -22,6 +22,9 @@ In the first phase, the OAI-PMH endpoint supports the `dplava` metadataPrefix, w
 
 ## Configuration
 Settings live in `config.yaml`. Any of the keys listed in `settings.py` can be overridden with an environment variable named `DIVAS_<KEY>` (for example `DIVAS_BASE_ENDPOINT_URL` or `DIVAS_DATA_DIR`), and `DIVAS_CONFIG` can point at a different config file. `base_endpoint_url` must be the public URL of the `/oai` endpoint.
+
+## Identifiers and sets
+Each directory that contains XML files is a set, and each file a record: `hsc/Antiphonary/10010578.xml` has the setSpec `hsc:Antiphonary` and the identifier `oai:digitalvirginias.org:hsc:Antiphonary:10010578`. Identifiers must be URIs, so each part of the path is percent-encoded (`hsc/Log Cabin/10011110.xml` becomes `...:hsc:Log%20Cabin:10011110`). setSpecs may not contain `%`, so characters they disallow become `_` (`hsc:Log_Cabin`); the set's `setName` keeps the original spelling.
 
 ## Data
 `data_sync.py` clones the partner repositories listed under `repositories` in `config.yaml` into `data_dir`, or updates them if already cloned. It then sets each XML file's modification time to the time of the last commit that changed it, following first-parent history so that a merged branch is dated by the merge. Record datestamps are therefore identical in every clone and survive container restarts. Each pass writes a summary to `data_dir/.last-sync.json`, which `/healthcheck` reports.
