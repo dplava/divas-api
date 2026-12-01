@@ -5,18 +5,35 @@ Function: Create an OAI-PMH wrapper on top of DPLAVA Github repositories of Dubl
 Perform minor normalization of ETDF dates and make OAI-PMH more compatible with existing DPLA harvesting services
 """
 
-import os, sys, datetime, time
+import os, sys, datetime, time, yaml, base64
 from dateutil.parser import isoparse
 import xml.etree.ElementTree as ET
 from typing import Union
 from flask import Flask, request, redirect, Response
 from markupsafe import escape
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
 #include local OAI-PMH output processing functions
 from generate_oai_xml import error, identify, list_sets, list_metadata_formats, list_identifiers_records, get_record, validate_token
 
+with open("config.yaml", "r") as file:
+    config = yaml.safe_load(file)
+
 #acceptable metadataPrefixes
 METADATA_PREFIXES = ["dplava", "dpla_map"]
+
+#encryption/decryption of resumptionTokens    
+kdf = Argon2id(
+ salt=config["salt"].encode("utf-8"),
+ length=32,
+ iterations=1,
+ lanes=4,
+ memory_cost=2**21
+)
+
+key = base64.urlsafe_b64encode(kdf.derive(config["repository_domain"].encode("utf-8")))
+fernet = Fernet(key)
 
 app = Flask(__name__)
 
@@ -81,8 +98,11 @@ def oai_pmh():
             elif len(resumptionToken) > 0 and resumptionToken_valid == False:
                 dom = error(verb, code="badResumptionToken", message = "The value of the resumptionToken argument is invalid or expired.")
             elif len(resumptionToken) > 0 and resumptionToken_valid == True:
+                #decode the resumptionToken into argument components
+                decoded_token = fernet.decrypt(resumptionToken.encode('utf-8')).decode()
+                
                 #extract arguments from resumptionToken string
-                pieces = resumptionToken.split("/")                
+                pieces = decoded_token.split("/")                
                 metadataPrefix = pieces[0]
                 setSpec = pieces[1]
                 fromDate = 0 if pieces[2] == "1970-01-01" else isoparse(pieces[2]).timestamp()

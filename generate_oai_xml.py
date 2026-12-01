@@ -6,13 +6,27 @@ This script operates on the command line for test purposes by providing OAI verb
 Perform minor normalization of ETDF dates and make OAI-PMH more compatible with existing DPLA harvesting services
 """
 
-import os, glob, sys, time, argparse, re, datetime, yaml
+import os, glob, sys, time, argparse, re, datetime, yaml, base64
 from dateutil.parser import isoparse
 import xml.etree.ElementTree as ET
 from edtf import parse_edtf, text_to_edtf, struct_time_to_date
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
 with open("config.yaml", "r") as file:
     config = yaml.safe_load(file)
+
+#encryption/decryption of resumptionTokens    
+kdf = Argon2id(
+ salt=config["salt"].encode("utf-8"),
+ length=32,
+ iterations=1,
+ lanes=4,
+ memory_cost=2**21
+)
+
+key = base64.urlsafe_b64encode(kdf.derive(config["repository_domain"].encode("utf-8")))
+fernet = Fernet(key)
 
 #directory of Github repositories
 DATA_DIR = "../data"
@@ -22,6 +36,7 @@ PREFIX = "oai:" + config["repository_domain"]
 ROWS = 100
 #acceptable metadataPrefixes
 METADATA_PREFIXES = ["dplava", "dpla_map"]
+
 
 #----------------------
 #OAI-PMH VERB RESPONSES
@@ -57,7 +72,6 @@ def get_earliest_date():
 
 # --- LIST IDENTIFIERS AND LIST RECORDS --- #
 def list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, resumptionToken):
-    
     root = construct_dom(verb, metadataPrefix=metadataPrefix)
     
     file_list = get_file_list(setSpec, fromDate, untilDate)
@@ -69,7 +83,7 @@ def list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate,
         
         #if there are more files than the ROWS constant, then split into number of rows, with an index established by the resumptionToken, which should be an integer value
         if total > ROWS:
-            start = int(resumptionToken.split("/")[4]) if len(resumptionToken) > 0 else 0
+            start = int(fernet.decrypt(resumptionToken.encode('utf-8')).decode().split("/")[4]) if len(resumptionToken) > 0 else 0
             end = start + ROWS
                 
             generate_items(verb, metadataPrefix, node, file_list[start:end])
@@ -81,11 +95,11 @@ def list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate,
                 from_iso = time.strftime('%Y-%m-%d', time.gmtime(fromDate))
                 until_iso = time.strftime('%Y-%m-%d', time.gmtime(untilDate))
             
-                resumptionToken = f"{metadataPrefix}/{setSpec}/{from_iso}/{until_iso}/{end}"
+                next_page = f"{metadataPrefix}/{setSpec}/{from_iso}/{until_iso}/{end}"                
+                resumptionToken = fernet.encrypt(next_page.encode())
+                ET.SubElement(node, "resumptionToken", completeListSize=str(total), cursor=str(start)).text = resumptionToken.decode("utf-8")
             else:
-                resumptionToken = ''
-            
-            ET.SubElement(node, "resumptionToken", completeListSize=str(total), cursor=str(start)).text = resumptionToken
+                ET.SubElement(node, "resumptionToken", completeListSize=str(total), cursor=str(start)).text = ""
                 
         else:
             #output metadata for sets less than 100 items
@@ -444,46 +458,50 @@ def validate_dateTime(dt_str, prop):
 
 #validate the resumption token. the format of the resumptionToken is {metadataPrefix}/{setSpec}/{from}/{until}/{start: int}
 def validate_token(resumptionToken):
-
+    
     #resumptionToken_valid is True unless invalidated by the following conditions
     resumptionToken_valid = True
     
-    if "/" in resumptionToken:
-        pieces = resumptionToken.split("/")
+    if len(resumptionToken) > 0:
         
-        try:
-            int(pieces[4])
-        except:
-            resumptionToken_valid = False
-        else:
-            metadataPrefix = pieces[0]
-            setSpec = pieces[1]
+        decoded_token = fernet.decrypt(resumptionToken.encode('utf-8')).decode()
+        
+        if "/" in decoded_token:
+            pieces = decoded_token.split("/")
             
-            #validate dates
-            if len(pieces[2]) > 0:
-                fromDate_valid = validate_dateTime(pieces[2], 'from')
-                if fromDate_valid == True:                    
-                    fromDate = 0 if pieces[2] == "1970-01-01" else isoparse(pieces[2]).timestamp()
-                else:
-                    resumptionToken_valid = False
-            else:
-                fromDate = 0                    
-                    
-            if len(pieces[3]) > 0:
-                untilDate_valid = validate_dateTime(pieces[3], 'until')
-                if untilDate_valid == True:
-                    untilDate = isoparse(pieces[3]).timestamp()
-                else:
-                    resumptionToken_valid = False
-            else:
-                untilDate = time.time() 
-            
-            file_list = get_file_list(setSpec, fromDate, untilDate)
-            
-            if len(file_list) == 0:
+            try:
+                int(pieces[4])
+            except:
                 resumptionToken_valid = False
-    else:
-        resumptionToken_valid = False
+            else:
+                metadataPrefix = pieces[0]
+                setSpec = pieces[1]
+                
+                #validate dates
+                if len(pieces[2]) > 0:
+                    fromDate_valid = validate_dateTime(pieces[2], 'from')
+                    if fromDate_valid == True:                    
+                        fromDate = 0 if pieces[2] == "1970-01-01" else isoparse(pieces[2]).timestamp()
+                    else:
+                        resumptionToken_valid = False
+                else:
+                    fromDate = 0                    
+                        
+                if len(pieces[3]) > 0:
+                    untilDate_valid = validate_dateTime(pieces[3], 'until')
+                    if untilDate_valid == True:
+                        untilDate = isoparse(pieces[3]).timestamp()
+                    else:
+                        resumptionToken_valid = False
+                else:
+                    untilDate = time.time() 
+                
+                file_list = get_file_list(setSpec, fromDate, untilDate)
+                
+                if len(file_list) == 0:
+                    resumptionToken_valid = False
+        else:
+            resumptionToken_valid = False
     
     return resumptionToken_valid
 
@@ -554,8 +572,11 @@ def main():
             elif len(resumptionToken) > 0 and resumptionToken_valid == False:
                 dom = error(verb, code="badResumptionToken", message = "The value of the resumptionToken argument is invalid or expired.")
             elif len(resumptionToken) > 0 and resumptionToken_valid == True:
+                #decode the resumptionToken into argument components
+                decoded_token = fernet.decrypt(resumptionToken.encode('utf-8')).decode()
+                
                 #extract arguments from resumptionToken string
-                pieces = resumptionToken.split("/")                
+                pieces = decoded_token.split("/")                
                 metadataPrefix = pieces[0]
                 setSpec = pieces[1]
                 fromDate = 0 if pieces[2] == "1970-01-01" else isoparse(pieces[2]).timestamp()

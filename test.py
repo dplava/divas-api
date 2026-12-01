@@ -1,27 +1,25 @@
-import os, glob, sys, uvicorn, datetime
+import os, base64
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
-DATA_DIR = "../data"
-sets = []
+resumptionToken = "test"
 
-for org in os.scandir(DATA_DIR):
-    
-    if os.path.isdir(org):
-        list = os.scandir(os.path.join(DATA_DIR, org))
-        
-        collections = []
-        
-        
-        for item in list:
-            if os.path.isdir(item) and not item.name.startswith("."):
-                collections.append(item.name)
-                
-        if len(collections) > 0:
-            for collection in collections:
-                sets.append(f"{org.name}:{collection}")
-        else:
-            sets.append(org.name)        
-                
-            
-                        
-                        
-print(sets)
+
+password = "digitalvirginias.org"
+salt = "$2b$12$WLDRe6og68yRvTCMbqvLN"
+kdf = Argon2id(
+ salt=salt.encode("utf-8"),
+ length=32,
+ iterations=1,
+ lanes=4,
+ memory_cost=2**21
+)
+
+#print(salt)
+
+key = base64.urlsafe_b64encode(kdf.derive(password.encode("utf-8")))
+print(key)
+fernet = Fernet(key)
+encoded_token = fernet.encrypt(resumptionToken.encode())
+print("Token:", encoded_token.decode("utf-8"))
+print("Decoded message:", fernet.decrypt(encoded_token).decode())     
