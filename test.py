@@ -1,9 +1,8 @@
-import os, base64
-from cryptography.fernet import Fernet
-from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
+import os, base64, json
 
-resumptionToken = "test"
+resumptionToken = "eyJtZXRhZGF0YVByZWZpeCI6ICJkcGxhX21hcCIsICJzZXRTcGVjIjogIiIsICJmcm9tIjogIjE5NzAtMDEtMDEiLCAidW50aWwiOiAiMjAyNi0xMi0wMSIsICJlbmQiOiAxMDB9"
 
+from generate_oai_xml import decode_resumptionToken
 
 password = "digitalvirginias.org"
 salt = "$2b$12$WLDRe6og68yRvTCMbqvLN"

@@ -13,7 +13,7 @@ from flask import Flask, request, redirect, Response
 from markupsafe import escape
 
 #include local OAI-PMH output processing functions
-from generate_oai_xml import error, identify, list_sets, list_metadata_formats, list_identifiers_records, get_record, validate_token
+from generate_oai_xml import error, identify, list_sets, list_metadata_formats, list_identifiers_records, get_record, validate_token, encode_resumptionToken decode_resumptionToken
 
 with open("config.yaml", "r") as file:
     config = yaml.safe_load(file)
@@ -73,31 +73,31 @@ def oai_pmh():
             else:
                 dom = get_record(verb, metadataPrefix, identifier)                
         elif verb == "ListIdentifiers" or verb == "ListRecords":
-            #validate other responses
-            if metadataPrefix not in METADATA_PREFIXES and len(resumptionToken) == 0:
-                #metadataPrefix is not necessary for resumptionTokens
-                dom = error(verb, code="cannotDisseminateFormat")
-            elif fromDate_valid == False:
-                dom = error(verb, code="badArgument", message = "from parameter is an invalid ISO dateTime")
-            elif untilDate_valid == False:
-                dom = error(verb, code="badArgument", message = "until parameter is an invalid ISO dateTime")
-            elif len(resumptionToken) > 0 and resumptionToken_valid == False:
-                dom = error(verb, code="badResumptionToken", message = "The value of the resumptionToken argument is invalid or expired.")
-            elif len(resumptionToken) > 0 and resumptionToken_valid == True:
-                #convert base64 string into bytes and back into resumptionToken arguments
-                decoded_token = base64.b64decode(resumptionToken.encode("utf-8")).decode("utf-8")
+            if len(resumptionToken) > 0:
+                #validate resumptionToken components    
+                resumptionToken_valid = validate_token(resumptionToken)
                 
-                #extract arguments from resumptionToken string
-                pieces = decoded_token.split("/")                
-                metadataPrefix = pieces[0]
-                setSpec = pieces[1]
-                fromDate = 0 if pieces[2] == "1970-01-01" else isoparse(pieces[2]).timestamp()
-                untilDate = isoparse(pieces[3]).timestamp()
-                start = int(pieces[4])
-                
-                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, start)
+                if resumptionToken_valid == False:
+                    dom = error(verb, code="badResumptionToken", message = "The value of the resumptionToken argument is invalid or expired.")
+                else:
+                    #decode the base64 hash into JSON string into dict
+                    parameters = decode_resumptionToken(resumptionToken)
+                    #convert ISO from and until parameters to epoch seconds
+                    fromDate = 0 if parameters["from"] == "1970-01-01" else isoparse(parameters["from"]).timestamp()
+                    untilDate = isoparse(parameters["until"]).timestamp()
+                    next = int(parameters["next"])
+                    dom = list_identifiers_records(verb, setSpec=parameters["setSpec"], metadataPrefix=parameters["metadataPrefix"], fromDate=fromDate, untilDate=untilDate, start=next)                    
             else:
-                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, start=0)
+                #validate other responses            
+                if metadataPrefix not in METADATA_PREFIXES:
+                    #metadataPrefix is not necessary for resumptionTokens
+                    dom = error(verb, code="cannotDisseminateFormat")
+                elif fromDate_valid == False:
+                    dom = error(verb, code="badArgument", message = "from parameter is an invalid ISO dateTime")
+                elif untilDate_valid == False:
+                    dom = error(verb, code="badArgument", message = "until parameter is an invalid ISO dateTime")            
+                else:
+                    dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, start=0)
         else:
             dom = error(verb, code="badVerb")
     else:

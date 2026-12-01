@@ -6,7 +6,7 @@ This script operates on the command line for test purposes by providing OAI verb
 Perform minor normalization of ETDF dates and make OAI-PMH more compatible with existing DPLA harvesting services
 """
 
-import os, glob, sys, time, argparse, re, datetime, yaml, base64
+import os, glob, sys, time, argparse, re, datetime, yaml, base64, json
 from dateutil.parser import isoparse
 import xml.etree.ElementTree as ET
 from edtf import parse_edtf, text_to_edtf, struct_time_to_date
@@ -80,10 +80,12 @@ def list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate,
                 from_iso = time.strftime('%Y-%m-%d', time.gmtime(fromDate))
                 until_iso = time.strftime('%Y-%m-%d', time.gmtime(untilDate))
             
-                next_page = f"{metadataPrefix}/{setSpec}/{from_iso}/{until_iso}/{end}" 
+                parameters = {"metadataPrefix": metadataPrefix, "setSpec": setSpec, "from": from_iso, "until": until_iso, "next": end}                
+            
+                #next_page = f"{metadataPrefix}/{setSpec}/{from_iso}/{until_iso}/{end}" 
                 
                 #base64 encode the next_page string into
-                resumptionToken = base64.b64encode(next_page.encode("utf-8")).decode("utf-8")
+                resumptionToken = encode_resumptionToken(parameters)
                 
                 ET.SubElement(node, "resumptionToken", completeListSize=str(total), cursor=str(start)).text = resumptionToken
             else:
@@ -444,17 +446,39 @@ def validate_dateTime(dt_str, prop):
     except ValueError:
         return False
 
+#encode the resumptionToken, a dict that is written into a JSON string and then base64 encoded
+def encode_resumptionToken(parameters: dict):
+    json_string = json.dumps(parameters)
+    
+    return base64.b64encode(json_string.encode("utf-8")).decode("utf-8")
+
+#base64 decode the resumptionToken into JSON, if possible. If not possible to base64 decode the string or parse the JSON string into a dict, then return False
+def decode_resumptionToken(resumptionToken):
+    try:
+        json_string = base64.b64decode(resumptionToken.encode("utf-8")).decode("utf-8")
+    except:
+        return False
+    else:
+        try:
+            parameters = json.loads(json_string)
+        except:
+            return False
+        else:
+            return parameters
+
 #validate the resumption token. the format of the resumptionToken is {metadataPrefix}/{setSpec}/{from}/{until}/{start: int}
 def validate_token(resumptionToken):
-    
+        
     #resumptionToken_valid is True unless invalidated by the following conditions
     resumptionToken_valid = True
     
     if len(resumptionToken) > 0:
         
-        #convert base64 string into bytes and back into resumptionToken arguments
-        decoded_token = base64.b64decode(resumptionToken.encode("utf-8")).decode("utf-8")
+        parameters = decode_resumptionToken(resumptionToken)
         
+        #rewrite the validation logic below
+        
+        """
         if "/" in decoded_token:
             pieces = decoded_token.split("/")
             
@@ -491,6 +515,7 @@ def validate_token(resumptionToken):
                     resumptionToken_valid = False
         else:
             resumptionToken_valid = False
+        """
     
     return resumptionToken_valid
 
@@ -530,9 +555,6 @@ def main():
         untilDate_valid = True
         untilDate = time.time() 
         
-        
-    #validate resumptionToken components    
-    resumptionToken_valid = validate_token(resumptionToken)
  
     #evaluate verb parameter to determine the particular OAI-PMH XML response
     if verb:
@@ -550,31 +572,31 @@ def main():
             else:
                 dom = get_record(verb, metadataPrefix, identifier)                
         elif verb == "ListIdentifiers" or verb == "ListRecords":
-            #validate other responses            
-            if metadataPrefix not in METADATA_PREFIXES and len(resumptionToken) == 0:
-                #metadataPrefix is not necessary for resumptionTokens
-                dom = error(verb, code="cannotDisseminateFormat")
-            elif fromDate_valid == False:
-                dom = error(verb, code="badArgument", message = "from parameter is an invalid ISO dateTime")
-            elif untilDate_valid == False:
-                dom = error(verb, code="badArgument", message = "until parameter is an invalid ISO dateTime")
-            elif len(resumptionToken) > 0 and resumptionToken_valid == False:
-                dom = error(verb, code="badResumptionToken", message = "The value of the resumptionToken argument is invalid or expired.")
-            elif len(resumptionToken) > 0 and resumptionToken_valid == True:                
-                #convert base64 string into bytes and back into resumptionToken arguments
-                decoded_token = base64.b64decode(resumptionToken.encode("utf-8")).decode("utf-8")
+            if len(resumptionToken) > 0:
+                #validate resumptionToken components    
+                resumptionToken_valid = validate_token(resumptionToken)
                 
-                #extract arguments from resumptionToken string
-                pieces = decoded_token.split("/")                
-                metadataPrefix = pieces[0]
-                setSpec = pieces[1]
-                fromDate = 0 if pieces[2] == "1970-01-01" else isoparse(pieces[2]).timestamp()
-                untilDate = isoparse(pieces[3]).timestamp()
-                start = int(pieces[4])
-                
-                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, start)
+                if resumptionToken_valid == False:
+                    dom = error(verb, code="badResumptionToken", message = "The value of the resumptionToken argument is invalid or expired.")
+                else:
+                    #decode the base64 hash into JSON string into dict
+                    parameters = decode_resumptionToken(resumptionToken)
+                    #convert ISO from and until parameters to epoch seconds
+                    fromDate = 0 if parameters["from"] == "1970-01-01" else isoparse(parameters["from"]).timestamp()
+                    untilDate = isoparse(parameters["until"]).timestamp()
+                    next = int(parameters["next"])
+                    dom = list_identifiers_records(verb, setSpec=parameters["setSpec"], metadataPrefix=parameters["metadataPrefix"], fromDate=fromDate, untilDate=untilDate, start=next)                    
             else:
-                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, start=0)
+                #validate other responses            
+                if metadataPrefix not in METADATA_PREFIXES:
+                    #metadataPrefix is not necessary for resumptionTokens
+                    dom = error(verb, code="cannotDisseminateFormat")
+                elif fromDate_valid == False:
+                    dom = error(verb, code="badArgument", message = "from parameter is an invalid ISO dateTime")
+                elif untilDate_valid == False:
+                    dom = error(verb, code="badArgument", message = "until parameter is an invalid ISO dateTime")            
+                else:
+                    dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, start=0)
         else:
             dom = error(verb, code="badVerb")
     else:
