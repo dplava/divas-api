@@ -9,10 +9,12 @@ import os, sys, datetime, time, yaml, base64
 from dateutil.parser import isoparse
 import xml.etree.ElementTree as ET
 from typing import Union
-from flask import Flask, request, redirect, Response
+from flask import Flask, request, redirect, Response, jsonify
+import logging
 from markupsafe import escape
 
 #include local OAI-PMH output processing functions
+from data_sync import read_status
 from generate_oai_xml import error, identify, list_sets, list_metadata_formats, list_identifiers_records, get_record, validate_token
 
 with open("config.yaml", "r") as file:
@@ -21,7 +23,23 @@ with open("config.yaml", "r") as file:
 #acceptable metadataPrefixes
 METADATA_PREFIXES = ["dplava", "dpla_map"]
 
+#"<date> <time> <LEVEL> ..." so CloudWatch error filters can match the third word; a no-op under gunicorn,
+#whose logging is configured in gunicorn.conf.py
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
 app = Flask(__name__)
+
+#load balancer health check. Always 200 while the app is serving, so a GitHub outage does not take the
+#endpoint down; the body reports the last data sync for humans and monitoring.
+@app.route("/healthcheck")
+def healthcheck():
+    return jsonify(status="ok", last_sync=read_status())
+
+#the image's build tag; the deploy pipeline polls this until the new version is serving.
+#pipeline/wait_for_version.sh reads the fourth '"'-separated field, so "build" must be the first key.
+@app.route("/version")
+def version():
+    return Response('{"build":"%s"}\n' % os.environ.get("BUILD_TAG", "unknown"), mimetype="application/json")
 
 @app.route("/")
 def main():
