@@ -93,10 +93,11 @@ def oai_pmh():
                 setSpec = pieces[1]
                 fromDate = 0 if pieces[2] == "1970-01-01" else isoparse(pieces[2]).timestamp()
                 untilDate = isoparse(pieces[3]).timestamp()
+                start = int(pieces[4])
                 
-                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, resumptionToken)
+                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, start)
             else:
-                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, resumptionToken)
+                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, start=0)
         else:
             dom = error(verb, code="badVerb")
     else:
