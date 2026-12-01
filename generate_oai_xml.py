@@ -10,24 +10,10 @@ import os, glob, sys, time, argparse, re, datetime, yaml, base64
 from dateutil.parser import isoparse
 import xml.etree.ElementTree as ET
 from edtf import parse_edtf, text_to_edtf, struct_time_to_date
-from cryptography.fernet import Fernet
-from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
 with open("config.yaml", "r") as file:
     config = yaml.safe_load(file)
-
-#encryption/decryption of resumptionTokens    
-kdf = Argon2id(
- salt=config["salt"].encode("utf-8"),
- length=32,
- iterations=1,
- lanes=4,
- memory_cost=2**21
-)
-
-key = base64.urlsafe_b64encode(kdf.derive(config["repository_domain"].encode("utf-8")))
-fernet = Fernet(key)
-
+    
 #directory of Github repositories
 DATA_DIR = "../data"
 #OAI prefix format used for identifiers in OAI results
@@ -71,7 +57,7 @@ def get_earliest_date():
     return modified
 
 # --- LIST IDENTIFIERS AND LIST RECORDS --- #
-def list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, resumptionToken):
+def list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, start: int):
     root = construct_dom(verb, metadataPrefix=metadataPrefix)
     
     file_list = get_file_list(setSpec, fromDate, untilDate)
@@ -82,8 +68,7 @@ def list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate,
         node = ET.Element(verb)
         
         #if there are more files than the ROWS constant, then split into number of rows, with an index established by the resumptionToken, which should be an integer value
-        if total > ROWS:
-            start = int(fernet.decrypt(resumptionToken.encode('utf-8')).decode().split("/")[4]) if len(resumptionToken) > 0 else 0
+        if total > ROWS:            
             end = start + ROWS
                 
             generate_items(verb, metadataPrefix, node, file_list[start:end])
@@ -95,9 +80,12 @@ def list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate,
                 from_iso = time.strftime('%Y-%m-%d', time.gmtime(fromDate))
                 until_iso = time.strftime('%Y-%m-%d', time.gmtime(untilDate))
             
-                next_page = f"{metadataPrefix}/{setSpec}/{from_iso}/{until_iso}/{end}"                
-                resumptionToken = fernet.encrypt(next_page.encode())
-                ET.SubElement(node, "resumptionToken", completeListSize=str(total), cursor=str(start)).text = resumptionToken.decode("utf-8")
+                next_page = f"{metadataPrefix}/{setSpec}/{from_iso}/{until_iso}/{end}" 
+                
+                #base64 encode the next_page string into
+                resumptionToken = base64.b64encode(next_page.encode("utf-8")).decode("utf-8")
+                
+                ET.SubElement(node, "resumptionToken", completeListSize=str(total), cursor=str(start)).text = resumptionToken
             else:
                 ET.SubElement(node, "resumptionToken", completeListSize=str(total), cursor=str(start)).text = ""
                 
@@ -464,7 +452,8 @@ def validate_token(resumptionToken):
     
     if len(resumptionToken) > 0:
         
-        decoded_token = fernet.decrypt(resumptionToken.encode('utf-8')).decode()
+        #convert base64 string into bytes and back into resumptionToken arguments
+        decoded_token = base64.b64decode(resumptionToken.encode("utf-8")).decode("utf-8")
         
         if "/" in decoded_token:
             pieces = decoded_token.split("/")
@@ -571,9 +560,9 @@ def main():
                 dom = error(verb, code="badArgument", message = "until parameter is an invalid ISO dateTime")
             elif len(resumptionToken) > 0 and resumptionToken_valid == False:
                 dom = error(verb, code="badResumptionToken", message = "The value of the resumptionToken argument is invalid or expired.")
-            elif len(resumptionToken) > 0 and resumptionToken_valid == True:
-                #decode the resumptionToken into argument components
-                decoded_token = fernet.decrypt(resumptionToken.encode('utf-8')).decode()
+            elif len(resumptionToken) > 0 and resumptionToken_valid == True:                
+                #convert base64 string into bytes and back into resumptionToken arguments
+                decoded_token = base64.b64decode(resumptionToken.encode("utf-8")).decode("utf-8")
                 
                 #extract arguments from resumptionToken string
                 pieces = decoded_token.split("/")                
@@ -581,10 +570,11 @@ def main():
                 setSpec = pieces[1]
                 fromDate = 0 if pieces[2] == "1970-01-01" else isoparse(pieces[2]).timestamp()
                 untilDate = isoparse(pieces[3]).timestamp()
+                start = int(pieces[4])
                 
-                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, resumptionToken)
+                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, start)
             else:
-                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, resumptionToken)
+                dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, start=0)
         else:
             dom = error(verb, code="badVerb")
     else:
