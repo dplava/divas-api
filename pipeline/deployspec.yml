@@ -1,0 +1,34 @@
+#
+# deployspec.yml: deploy the latest build to staging and wait for it to be serving.
+# Production is deployed by hand from terraform-infrastructure (scripts/tf-ecs-helper.ksh).
+#
+
+version: 0.2
+
+env:
+  variables:
+    terraform_version: 1.15.8
+
+phases:
+  install:
+    commands:
+      - wget -q https://releases.hashicorp.com/terraform/${terraform_version}/terraform_${terraform_version}_linux_amd64.zip
+      - unzip -q terraform_${terraform_version}_linux_amd64.zip
+      - mv terraform /usr/local/bin
+
+  pre_build:
+    commands:
+      - latest_build=$(aws --region=$AWS_REGION ssm get-parameter --name /containers/$CONTAINER_IMAGE/latest | grep "Value" | awk -F\" '{print $4}')
+      - git clone https://${GITHUB_USER}:${GITHUB_TOKEN}@github.com/uvalib/terraform-infrastructure.git
+
+  build:
+    commands:
+      - cd $CODEBUILD_SRC_DIR/terraform-infrastructure/divas-api.lib.virginia.edu/staging
+      - terraform init -no-color
+      - terraform apply -no-color -auto-approve -var container_tag=$latest_build
+      # allow for the initial repository sync before gunicorn starts
+      - sh $CODEBUILD_SRC_DIR/pipeline/wait_for_version.sh $TC_ENDPOINT $latest_build 600
+
+#
+# end of file
+#
