@@ -1,6 +1,6 @@
 """
 Author: Ethan Gruber
-Date: November 2026
+Date: December 2026
 Function: Generate OAI-PMH XML from the directory structure of Github repositories of Dublic Core metadata. 
 This script operates on the command line for test purposes by providing OAI verbs to generate XML responses. It can be included to run as a Flask webapp.
 Perform minor normalization of ETDF dates and make OAI-PMH more compatible with existing DPLA harvesting services
@@ -57,10 +57,10 @@ def get_earliest_date():
     return modified
 
 # --- LIST IDENTIFIERS AND LIST RECORDS --- #
-def list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, start: int):
+def list_identifiers_records(verb, set, metadataPrefix, fromDate, untilDate, start: int):
     root = construct_dom(verb, metadataPrefix=metadataPrefix)
     
-    file_list = get_file_list(setSpec, fromDate, untilDate)
+    file_list = get_file_list(set, fromDate, untilDate)
     
     if len(file_list) > 0:
         total = len(file_list)
@@ -80,9 +80,9 @@ def list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate,
                 from_iso = time.strftime('%Y-%m-%d', time.gmtime(fromDate))
                 until_iso = time.strftime('%Y-%m-%d', time.gmtime(untilDate))
             
-                parameters = {"metadataPrefix": metadataPrefix, "setSpec": setSpec, "from": from_iso, "until": until_iso, "next": end}                
+                parameters = {"metadataPrefix": metadataPrefix, "set": set, "from": from_iso, "until": until_iso, "next": end}                
             
-                #next_page = f"{metadataPrefix}/{setSpec}/{from_iso}/{until_iso}/{end}" 
+                #next_page = f"{metadataPrefix}/{set}/{from_iso}/{until_iso}/{end}" 
                 
                 #base64 encode the next_page string into
                 resumptionToken = encode_resumptionToken(parameters)
@@ -101,13 +101,13 @@ def list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate,
     
     return root
 
-#with or without setSpec, use glob to get a list of XML files for ListIdentifers
-def get_file_list(setSpec, fromDate, untilDate):
+#with or without set, use glob to get a list of XML files for ListIdentifers
+def get_file_list(set, fromDate, untilDate):
     
     file_list = []
     
-    if len(setSpec) > 0:
-        path = setSpec.split(":")
+    if len(set) > 0:
+        path = set.split(":")
         if len(path) == 2:
             files = glob.glob(os.path.join(DATA_DIR, f"{path[0]}/{path[1]}/*.xml"))
         else:
@@ -144,27 +144,27 @@ def generate_items(verb, metadataPrefix, node, file_list):
         #accommodate Windows and Unix paths
         path = path.replace("\\", "/")
         
-        #parse directory and file structure without PATH in order to construct the setSpec and identifier
+        #parse directory and file structure without PATH in order to construct the set and identifier
         sequence = path.replace(DATA_DIR, "").replace(".xml", "")
         sequence = sequence[1:] if sequence[0] == "/" else sequence
         
         #prepend institutional prefix and turn path structure into colons for unique identifier. 
         components = sequence.split("/")
         #print(components)
-        setSpec = ":".join(components[0:-1])
+        set = ":".join(components[0:-1])
         identifier = PREFIX + ":" + ":".join(components)
        
         #convert modification timestamp of file to proper ISO date
         modified = time.strptime(time.ctime(os.path.getmtime(path)))
         
         if verb == "ListIdentifiers":
-            header = generate_header(identifier, modified, setSpec)
+            header = generate_header(identifier, modified, set)
             node.append(header)
             
         elif verb == "ListRecords":
             record = ET.Element("record")
             #insert header
-            header = generate_header(identifier, modified, setSpec)
+            header = generate_header(identifier, modified, set)
             record.append(header)
             
             #insert metadata record from filesystem
@@ -180,11 +180,11 @@ def generate_items(verb, metadataPrefix, node, file_list):
     return node
 
 #generate header element for ListIdentifiers or ListRecords
-def generate_header(identifier, modified, setSpec):
+def generate_header(identifier, modified, set):
     header = ET.Element("header")        
     ET.SubElement(header, "identifier").text = identifier
     ET.SubElement(header, "datestamp").text = time.strftime("%Y-%m-%dT%H:%M:%SZ", modified)
-    ET.SubElement(header, "setSpec").text = setSpec
+    ET.SubElement(header, "setSpec").text = set
     
     return header
        
@@ -253,16 +253,16 @@ def get_record(verb, metadataPrefix, identifier):
     if os.path.exists(path):
         #generate header and load metadata from filesystem for single identifier
         
-        #regenerate setSpec from identifier by stripping the OAI institutional prefix and excluding the filename
+        #regenerate set from identifier by stripping the OAI institutional prefix and excluding the filename
         components = identifier.replace(PREFIX + ":", "").split(":")
-        setSpec = ":".join(components[0:-1])
+        set = ":".join(components[0:-1])
         
         #convert modification timestamp of file to proper ISO date
         modified = time.strptime(time.ctime(os.path.getmtime(path)))
         
         record = ET.Element("record")
         #insert header
-        header = generate_header(identifier, modified, setSpec)
+        header = generate_header(identifier, modified, set)
         record.append(header)
         
         #insert metadata record from filesystem
@@ -450,72 +450,67 @@ def validate_dateTime(dt_str, prop):
 def encode_resumptionToken(parameters: dict):
     json_string = json.dumps(parameters)
     
-    return base64.b64encode(json_string.encode("utf-8")).decode("utf-8")
+    #strip trailing = symbol
+    return base64.urlsafe_b64encode(json_string.encode("utf-8")).decode("utf-8").rstrip("=")
 
 #base64 decode the resumptionToken into JSON, if possible. If not possible to base64 decode the string or parse the JSON string into a dict, then return False
 def decode_resumptionToken(resumptionToken):
-    try:
-        json_string = base64.b64decode(resumptionToken.encode("utf-8")).decode("utf-8")
+    try:    
+        #add 1 or 2 trailing = characters back, depending on string length        
+        parameters = json.loads(base64.urlsafe_b64decode(resumptionToken + "=" * (-len(resumptionToken) % 4)))
     except:
         return False
     else:
-        try:
-            parameters = json.loads(json_string)
-        except:
-            return False
-        else:
-            return parameters
+        return parameters
 
-#validate the resumption token. the format of the resumptionToken is {metadataPrefix}/{setSpec}/{from}/{until}/{start: int}
+#validate the resumption token. 
 def validate_token(resumptionToken):
         
     #resumptionToken_valid is True unless invalidated by the following conditions
     resumptionToken_valid = True
     
-    if len(resumptionToken) > 0:
-        
-        parameters = decode_resumptionToken(resumptionToken)
-        
-        #rewrite the validation logic below
-        
-        """
-        if "/" in decoded_token:
-            pieces = decoded_token.split("/")
-            
-            try:
-                int(pieces[4])
-            except:
-                resumptionToken_valid = False
+    #list of properties that must be contained in the parameters
+    properties = ["metadataPrefix", "set", "from", "until", "next"]
+    
+    parameters = decode_resumptionToken(resumptionToken)
+    
+    #if the resumptionToken fails to decode into valid JSON, then throw an error
+    if parameters == False:
+        return False
+    else:
+        #ensure the parameters dict has all required properties and they are valid data types
+        for prop in properties:
+            if prop not in parameters:
+                return False
             else:
-                metadataPrefix = pieces[0]
-                setSpec = pieces[1]
-                
-                #validate dates
-                if len(pieces[2]) > 0:
-                    fromDate_valid = validate_dateTime(pieces[2], 'from')
-                    if fromDate_valid == True:                    
-                        fromDate = 0 if pieces[2] == "1970-01-01" else isoparse(pieces[2]).timestamp()
-                    else:
-                        resumptionToken_valid = False
+                if prop == "next":
+                    if isinstance(parameters[prop], int) == False:
+                        return False
                 else:
-                    fromDate = 0                    
-                        
-                if len(pieces[3]) > 0:
-                    untilDate_valid = validate_dateTime(pieces[3], 'until')
-                    if untilDate_valid == True:
-                        untilDate = isoparse(pieces[3]).timestamp()
-                    else:
-                        resumptionToken_valid = False
-                else:
-                    untilDate = time.time() 
-                
-                file_list = get_file_list(setSpec, fromDate, untilDate)
-                
-                if len(file_list) == 0:
-                    resumptionToken_valid = False
-        else:
-            resumptionToken_valid = False
-        """
+                    if isinstance(parameters[prop], str) == False:
+                        return False
+                       
+        if parameters["metadataPrefix"] not in METADATA_PREFIXES:
+           return False      
+       
+        #validate the dates and ensure there are files matching the date arguments and set
+        set = parameters["set"]
+        
+        fromDate_valid = validate_dateTime(parameters["from"], 'from')
+        untilDate_valid = validate_dateTime(parameters["until"], 'until')
+        if fromDate_valid == False or untilDate_valid == False:
+            return False
+        
+        fromDate = 0 if parameters["from"] == "1970-01-01" else isoparse(parameters["from"]).timestamp()
+        untilDate = isoparse(parameters["until"]).timestamp()
+        
+        #ensure until is later than from
+        if fromDate > untilDate:
+            return False
+        
+        file_list = get_file_list(set, fromDate, untilDate)
+        if len(file_list) == 0:
+            return False     
     
     return resumptionToken_valid
 
@@ -525,7 +520,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--verb", help="OAI-PMH verb parameter")
     parser.add_argument("--metadataPrefix", help="metadataPrefox parameter for ListIdentifiers/ListRecords/GetRecord")
-    parser.add_argument("--setSpec", help="setSpec parameter for ListIdentifiers/ListRecords")
+    parser.add_argument("--set", help="set parameter for ListIdentifiers/ListRecords")
     parser.add_argument("--fromDate", help="from parameter for ListIdentifiers/ListRecords")
     parser.add_argument("--untilDate", help="until parameter for ListIdentifiers/ListRecords")
     parser.add_argument("--resumptionToken", help="resumptionToken parameter for ListIdentifiers/ListRecords")
@@ -534,7 +529,7 @@ def main():
     
     verb = '' if args.verb is None else args.verb
     metadataPrefix = '' if args.metadataPrefix is None else args.metadataPrefix
-    setSpec = '' if args.setSpec is None else args.setSpec
+    set = '' if args.set is None else args.set
     resumptionToken = '' if args.resumptionToken is None else args.resumptionToken
     identifier = '' if args.identifier is None else args.identifier
     
@@ -585,7 +580,7 @@ def main():
                     fromDate = 0 if parameters["from"] == "1970-01-01" else isoparse(parameters["from"]).timestamp()
                     untilDate = isoparse(parameters["until"]).timestamp()
                     next = int(parameters["next"])
-                    dom = list_identifiers_records(verb, setSpec=parameters["setSpec"], metadataPrefix=parameters["metadataPrefix"], fromDate=fromDate, untilDate=untilDate, start=next)                    
+                    dom = list_identifiers_records(verb, set=parameters["set"], metadataPrefix=parameters["metadataPrefix"], fromDate=fromDate, untilDate=untilDate, start=next)                    
             else:
                 #validate other responses            
                 if metadataPrefix not in METADATA_PREFIXES:
@@ -596,7 +591,7 @@ def main():
                 elif untilDate_valid == False:
                     dom = error(verb, code="badArgument", message = "until parameter is an invalid ISO dateTime")            
                 else:
-                    dom = list_identifiers_records(verb, setSpec, metadataPrefix, fromDate, untilDate, start=0)
+                    dom = list_identifiers_records(verb, set, metadataPrefix, fromDate, untilDate, start=0)
         else:
             dom = error(verb, code="badVerb")
     else:

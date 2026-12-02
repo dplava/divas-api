@@ -1,6 +1,6 @@
 """
 Author: Ethan Gruber
-Date: November 2026
+Date: December 2026
 Function: Create an OAI-PMH wrapper on top of DPLAVA Github repositories of Dublin Core metadata.
 Perform minor normalization of ETDF dates and make OAI-PMH more compatible with existing DPLA harvesting services
 """
@@ -33,7 +33,7 @@ def oai_pmh():
     
     verb = request.args.get('verb', '')
     metadataPrefix = request.args.get('metadataPrefix', '')
-    setSpec = request.args.get('setSpec', '')
+    setSpec = request.args.get('set', '')
     resumptionToken = request.args.get('resumptionToken', '')
     identifier = request.args.get('identifier', '')
     
