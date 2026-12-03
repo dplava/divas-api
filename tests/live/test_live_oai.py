@@ -69,16 +69,23 @@ def fetch(query="", method="GET"):
         return e.code, e.headers.get_content_type(), e.read()
 
 
-def oai(method="GET", raw=None, **params):
-    """Make a request and check what every OAI-PMH response must satisfy."""
+def oai(method="GET", raw=None, validate=True, **params):
+    """Make a request and check what every OAI-PMH response must satisfy.
+
+    validate=False skips the schema check. The discovery fixtures below use it, so that one
+    schema problem (say, in Identify) is reported once by test_schema_valid instead of stopping
+    every test that needs to know the granularity or a sample identifier.
+    """
     query = raw if raw is not None else urllib.parse.urlencode(params)
     status, ctype, body = fetch(query, method)
     assert status == 200, f"HTTP {status} for {query!r}: {body[:300]!r}"
     assert ctype in ("text/xml", "application/xml"), f"content type {ctype} for {query!r}"
     root = etree.fromstring(body)  # also proves the response is well-formed
     assert root.tag == f"{{{OAI_NS}}}OAI-PMH"
-    if not SCHEMA.validate(root):
-        pytest.fail(f"response to {query!r} is not valid OAI-PMH: {SCHEMA.error_log.last_error}")
+    if validate and not SCHEMA.validate(root):
+        codes = error_codes(root)
+        pytest.fail(f"response to {query!r} is not valid OAI-PMH: {SCHEMA.error_log.last_error}"
+                    + (f" (the response's error code: {', '.join(sorted(codes))})" if codes else ""))
     assert SECONDS_RE.match(root.findtext("oai:responseDate", namespaces=NS)), "responseDate must be UTC to the second"
     return root
 
@@ -109,7 +116,7 @@ def token_of(root):
 
 @pytest.fixture(scope="module")
 def identify():
-    return oai(verb="Identify").find("oai:Identify", NS)
+    return oai(verb="Identify", validate=False).find("oai:Identify", NS)
 
 
 @pytest.fixture(scope="module")
@@ -119,7 +126,7 @@ def granularity(identify):
 
 @pytest.fixture(scope="module")
 def formats():
-    root = oai(verb="ListMetadataFormats")
+    root = oai(verb="ListMetadataFormats", validate=False)
     return [f.findtext("oai:metadataPrefix", namespaces=NS) for f in root.iterfind(".//oai:metadataFormat", NS)]
 
 
@@ -130,7 +137,7 @@ def prefix(formats):
 
 @pytest.fixture(scope="module")
 def first_page(prefix):
-    root = oai(verb="ListIdentifiers", metadataPrefix=prefix)
+    root = oai(verb="ListIdentifiers", metadataPrefix=prefix, validate=False)
     assert not error_codes(root), f"ListIdentifiers returned {error_codes(root)}"
     return root
 
@@ -149,10 +156,24 @@ def sample_id(sample_header):
 
 @pytest.fixture(scope="module")
 def sets():
-    root = oai(verb="ListSets")
+    root = oai(verb="ListSets", validate=False)
     if "noSetHierarchy" in error_codes(root):
         return None
     return root
+
+
+# --- schema validity of ordinary responses --- #
+
+@pytest.mark.parametrize("make", [
+    lambda p, i: {"verb": "Identify"},
+    lambda p, i: {"verb": "ListMetadataFormats"},
+    lambda p, i: {"verb": "ListSets"},
+    lambda p, i: {"verb": "ListIdentifiers", "metadataPrefix": p},
+    lambda p, i: {"verb": "ListRecords", "metadataPrefix": p},
+    lambda p, i: {"verb": "GetRecord", "metadataPrefix": p, "identifier": i},
+], ids=["Identify", "ListMetadataFormats", "ListSets", "ListIdentifiers", "ListRecords", "GetRecord"])
+def test_schema_valid(prefix, sample_id, make):
+    oai(**make(prefix, sample_id))
 
 
 # --- Identify --- #
