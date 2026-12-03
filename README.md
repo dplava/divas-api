@@ -44,8 +44,8 @@ On startup the container syncs every repository (about 15 seconds), starts gunic
 `/healthcheck` always returns 200 while the app is serving, so a GitHub outage does not take the endpoint down; its body shows the last sync result.
 
 ## AWS deployment
-The service runs on ECS Fargate behind the shared UVA Library load balancer, defined in `divas-api.lib.virginia.edu/{staging,production}` in the uvalib terraform-infrastructure repository. Configuration for each environment is in that directory's `environment.vars`.
+A test instance runs on ECS Fargate behind UVA Library's public load balancer at `https://divas-api-dev.internal.lib.virginia.edu/oai`, so it can be checked with online OAI-PMH validators. It is defined in `divas-api.lib.virginia.edu/staging` in the uvalib terraform-infrastructure repository, with its settings in that directory's `environment.vars`. Production will be hosted by VCU.
 
-Pushes to `main` run the AWS CodePipeline defined in `aws_cicd/pipelines/divas-api` of that repository: `pipeline/buildspec.yml` runs the tests, builds and pushes the image to ECR, and records its tag in the SSM parameter `/containers/uvalib/divas-api/latest`; `pipeline/deployspec.yml` applies the staging terraform and waits for `/version` to report the new tag. Production is deployed by hand.
+Pushes to `main` run the AWS CodePipeline defined in `aws_cicd/pipelines/divas-api` of that repository: `pipeline/buildspec.yml` runs the tests (except the OAI-PMH protocol suite in `tests/test_oai.py`, so a failing checklist does not block deploying the test server), builds and pushes the image to ECR, and records its tag in the SSM parameter `/containers/uvalib/divas-api/latest`; `pipeline/deployspec.yml` applies the staging terraform and waits for `/version` to report the new tag.
 
 Endpoints: `/oai` (OAI-PMH), `/healthcheck` (load balancer), `/version` (build tag).
