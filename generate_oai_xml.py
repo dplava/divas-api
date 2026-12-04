@@ -320,8 +320,9 @@ def construct_dom(request_attrs=None, metadataPrefix=None):
                                          "xmlns:oai_dc": "http://www.openarchives.org/OAI/2.0/oai_dc/",                                                                          
                                          "xsi:schemaLocation": "http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd"})
     
-    #ET handling of namespaces is complex when embedding files from filesystem. This ensures no duplicate xmlns attributes    
-    if (request_attrs["verb"] == "ListRecords" or request_attrs["verb"] == "GetRecord") and metadataPrefix == "dplava":
+    #ET handling of namespaces is complex when embedding files from filesystem. This ensures no duplicate xmlns attributes   
+     
+    if request_attrs is not None and (request_attrs["verb"] == "ListRecords" or request_attrs["verb"] == "GetRecord") and metadataPrefix == "dplava":
         pass
     else:
         root.set("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance")
