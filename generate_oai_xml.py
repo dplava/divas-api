@@ -311,7 +311,8 @@ def construct_dom(request_attrs=None, metadataPrefix=None):
     ET.register_namespace('dc',"http://purl.org/dc/elements/1.1/")
     ET.register_namespace('edm',"http://www.europeana.eu/schemas/edm/")
     ET.register_namespace('ore',"http://www.openarchives.org/ore/terms/")
-    ET.register_namespace('svcs',"http://www.europeana.eu/schemas/edm/")    
+    ET.register_namespace('skos',"http://www.w3.org/2004/02/skos/core#")
+    ET.register_namespace('svcs',"http://rdfs.org/sioc/services#")    
     ET.register_namespace('dplava',"http://dplava.lib.virginia.edu")
     ET.register_namespace('xsi',"http://www.w3.org/2001/XMLSchema-instance")  
     
@@ -354,6 +355,7 @@ def process_xml_file(path, metadataPrefix):
                                              "xmlns:dc": "http://purl.org/dc/elements/1.1/",                                         
                                              "xmlns:dpla": "http://dp.la/about/map/",
                                              "xmlns:edm": "http://www.europeana.eu/schemas/edm/",
+                                             "xmlns:skos": "http://www.w3.org/2004/02/skos/core#",
                                              "xmlns:svcs": "http://rdfs.org/sioc/services#"})        
         
         cho_uri = xml_file.find("{http://www.europeana.eu/schemas/edm/}isShownAt").text
@@ -420,7 +422,27 @@ def process_xml_file(path, metadataPrefix):
             elif child.tag in suppressed_elements:
                 pass
             else:
-                cho.append(child)
+                #simplistic handling of concept URIs
+                if 'valueURI' in child.attrib:
+                    match child.tag:
+                        case "{http://purl.org/dc/terms/}creator" | "{http://purl.org/dc/terms/}contributor":
+                            rdf_class = "{http://www.europeana.eu/schemas/edm/}Agent"
+                        case "{http://purl.org/dc/terms/}spatial":
+                            rdf_class = "{http://dp.la/about/map/}Place"
+                        case _:
+                            rdf_class = "{http://www.w3.org/2004/02/skos/core#}Concept"
+                    
+                    #create an entity object with the above class and include a skos:prefLabel
+                    uri = child.attrib["valueURI"]
+                    node = ET.Element(child.tag)
+                    entity = ET.Element(rdf_class)
+                    entity.set("rdf:about", uri)
+                    ET.SubElement(entity, "skos:prefLabel").text = child.text
+                    
+                    node.append(entity)
+                    cho.append(node)
+                else:
+                    cho.append(child)
         
         
         #append dpla:SourceResource
