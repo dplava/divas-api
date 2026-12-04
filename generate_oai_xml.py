@@ -58,7 +58,7 @@ def get_earliest_date():
 
 # --- LIST IDENTIFIERS AND LIST RECORDS --- #
 def list_identifiers_records(request_attrs, parameters):
-    root = construct_dom(request_attrs)
+    root = construct_dom(request_attrs, parameters["metadataPrefix"])
     
     file_list = get_file_list(parameters["set"], parameters["from"], parameters["until"])
     
@@ -180,7 +180,7 @@ def generate_items(verb, metadataPrefix, node, file_list):
 def generate_header(identifier, modified, set):
     header = ET.Element("header")        
     ET.SubElement(header, "identifier").text = identifier
-    ET.SubElement(header, "datestamp").text = time.strftime("%Y-%m-%dT%H:%M:%SZ", modified)
+    ET.SubElement(header, "datestamp").text = time.strftime("%Y-%m-%d", modified)
     ET.SubElement(header, "setSpec").text = set
     
     return header
@@ -302,26 +302,29 @@ def error(code: str, message: str = None, request_attrs=None):
     return root
 
 # CONSTRUCT DOM for OAI-PMH ROOT ELEMENT
-def construct_dom(request_attrs=None):  
+def construct_dom(request_attrs=None, metadataPrefix=None):  
     ET.register_namespace('',"http://www.openarchives.org/OAI/2.0/")
     ET.register_namespace('oai_dc',"http://www.openarchives.org/OAI/2.0/oai_dc/")
+    ET.register_namespace('rdf',"http://www.w3.org/1999/02/22-rdf-syntax-ns#")
     ET.register_namespace('dpla',"http://dp.la/about/map/")
     ET.register_namespace('dcterms',"http://purl.org/dc/terms/")
     ET.register_namespace('dc',"http://purl.org/dc/elements/1.1/")
     ET.register_namespace('edm',"http://www.europeana.eu/schemas/edm/")
+    ET.register_namespace('ore',"http://www.openarchives.org/ore/terms/")
+    ET.register_namespace('svcs',"http://www.europeana.eu/schemas/edm/")    
     ET.register_namespace('dplava',"http://dplava.lib.virginia.edu")
     ET.register_namespace('xsi',"http://www.w3.org/2001/XMLSchema-instance")  
     
     #create root element 
     root = ET.Element('OAI-PMH', attrib={"xmlns": "http://www.openarchives.org/OAI/2.0/",
-                                         "xmlns:dc": "http://purl.org/dc/elements/1.1/",
-                                         "xmlns:oai_dc": "http://www.openarchives.org/OAI/2.0/oai_dc/",
+                                         "xmlns:oai_dc": "http://www.openarchives.org/OAI/2.0/oai_dc/",                                                                          
                                          "xsi:schemaLocation": "http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd"})
     
-    #ET handling of namespaces is complex when embedding files from filesystem. This ensures no duplicate xmlns attributes
-    if request_attrs is not None:
-        if (request_attrs["verb"] != "ListRecords" and request_attrs["verb"] != "GetRecord") or request_attrs["metadataPrefix"] != "dplava":
-            root.set("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance")
+    #ET handling of namespaces is complex when embedding files from filesystem. This ensures no duplicate xmlns attributes    
+    if (request_attrs["verb"] == "ListRecords" or request_attrs["verb"] == "GetRecord") and metadataPrefix == "dplava":
+        pass
+    else:
+        root.set("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance")
     
     #create propert ISO 8601 dateTime for GMT without milliseconds
     ET.SubElement(root, "responseDate").text = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -345,6 +348,7 @@ def process_xml_file(path, metadataPrefix):
                     "{http://purl.org/dc/terms/}provenance"]
         
         root = ET.Element("rdf:RDF", attrib={"xmlns:rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+                                             "xmlns:dcterms": "http://purl.org/dc/terms/",  
                                              "xmlns:ore": "http://www.openarchives.org/ore/terms/",
                                              "xmlns:dc": "http://purl.org/dc/elements/1.1/",                                         
                                              "xmlns:dpla": "http://dp.la/about/map/",
@@ -626,72 +630,6 @@ def main():
     ns = vars(parser.parse_args())
 
     args = {name.rstrip("_"): [value] for name, value in ns.items() if value is not None}
-    
-    #validate from and until parameters and convert to epoch time. If they are blank, then set from to 0 time from Epoch and until to current time. Otherwise use provided parameters
-    """
-    if args.fromDate is not None:
-        fromDate_valid = validate_dateTime(args.fromDate, 'from')
-        if fromDate_valid == True:
-            fromDate = isoparse(args.fromDate).timestamp()
-    else:
-        fromDate_valid = True
-        fromDate = 0
-       
-    if args.untilDate is not None:
-        untilDate_valid = validate_dateTime(args.untilDate, 'until')
-        if untilDate_valid == True:
-            untilDate = isoparse(args.untilDate).timestamp()
-    else:
-        untilDate_valid = True
-        untilDate = time.time() 
-        
-    
-    #evaluate verb parameter to determine the particular OAI-PMH XML response
-    if verb:
-        if verb == "Identify":
-            dom = identify(verb)
-        elif verb == "ListMetadataFormats":
-            dom = list_metadata_formats(verb)
-        elif verb == "ListSets":
-            dom = list_sets(verb)
-        elif verb == "GetRecord":   
-            if metadataPrefix not in METADATA_PREFIXES:
-                dom = error(verb, code="cannotDisseminateFormat")
-            elif len(identifier) == 0:    
-                dom = error(verb, code="badArgument", message = "identifier is not set")   
-            else:
-                dom = get_record(verb, metadataPrefix, identifier)                
-        elif verb == "ListIdentifiers" or verb == "ListRecords":
-            if len(resumptionToken) > 0:
-                #validate resumptionToken components    
-                resumptionToken_valid = validate_token(resumptionToken)
-                
-                if resumptionToken_valid == False:
-                    dom = error(verb, code="badResumptionToken", message = "The value of the resumptionToken argument is invalid or expired.")
-                else:
-                    #decode the base64 hash into JSON string into dict
-                    parameters = decode_resumptionToken(resumptionToken)
-                    #convert ISO from and until parameters to epoch seconds
-                    fromDate = 0 if parameters["from"] == "1970-01-01" else isoparse(parameters["from"]).timestamp()
-                    untilDate = isoparse(parameters["until"]).timestamp()
-                    next = int(parameters["next"])
-                    dom = list_identifiers_records(verb, set=parameters["set"], metadataPrefix=parameters["metadataPrefix"], fromDate=fromDate, untilDate=untilDate, start=next)                    
-            else:
-                #validate other responses            
-                if metadataPrefix not in METADATA_PREFIXES:
-                    #metadataPrefix is not necessary for resumptionTokens
-                    dom = error(verb, code="cannotDisseminateFormat")
-                elif fromDate_valid == False:
-                    dom = error(verb, code="badArgument", message = "from parameter is an invalid ISO dateTime")
-                elif untilDate_valid == False:
-                    dom = error(verb, code="badArgument", message = "until parameter is an invalid ISO dateTime")            
-                else:
-                    dom = list_identifiers_records(verb, set, metadataPrefix, fromDate, untilDate, start=0)
-        else:
-            dom = error(verb, code="badVerb")
-    else:
-        dom = error(verb, code="badVerb")
-    """
     
     print(serialize(handle_request(args)).decode("utf-8"))
     
