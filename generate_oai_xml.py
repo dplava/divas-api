@@ -244,10 +244,10 @@ def list_sets(request_attrs):
 
 # --- GET RECORDS --- #
 def get_record(request_attrs):
-    metadataPrefix = request_attrs("metadataPrefix")
-    identifier = request_attrs("identifier")
+    metadataPrefix = request_attrs["metadataPrefix"]
+    identifier = request_attrs["identifier"]
     
-    root = construct_dom(request_attrs)
+    root = construct_dom(request_attrs, metadataPrefix)
     
     path = identifier.replace(PREFIX, DATA_DIR).replace(":", "/") + ".xml"
     if os.path.exists(path):
