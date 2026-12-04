@@ -2,4 +2,8 @@ base_endpoint_url: http://127.0.0.1:5000/oai
 repository_name: Digital Virginias
 repository_domain: digitalvirginias.org #this is used to formulate the unique identifier for each item. Do not include https?://
 admin_email: example@example.org
- 
+data_dir: ../data #relative paths are resolved against the application directory
+
+#partner repositories cloned into data_dir by data_sync.py (the uva repository uses a different workflow)
+github_org_url: https://github.com/dplava
+repositories: [gmu, hsc, marshall, vamve, vcu, vmfa, vt, wlu, wm, wvu]

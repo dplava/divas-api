@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mdRecord xmlns="http://dplava.lib.virginia.edu"
+          xmlns:dc="http://purl.org/dc/elements/1.1/"
+          xmlns:dcterms="http://purl.org/dc/terms/"
+          xmlns:edm="http://www.europeana.eu/schemas/edm/"
+          xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://dplava.lib.virginia.edu/dplava.xsd">
+   <dcterms:title>A map of South Carolina and a part of Georgia : containing the whole sea-coast; all the islands, inlets, rivers, creeks, parishes, townships, boroughs, roads, and bridges; as also, several plantations, with their proper boundary-lines, their names, and the names of their proprietors</dcterms:title>
+   <dcterms:creator>De Brahm, John Gerar William, 1717-approximately 1799</dcterms:creator>
+   <dcterms:contributor>Bull, William, 1710-1791</dcterms:contributor>
+   <dcterms:publisher>Jefferys, Thomas, -1771</dcterms:publisher>
+   <dcterms:created>1757</dcterms:created>
+   <dcterms:spatial>Georgia, United States</dcterms:spatial>
+   <dcterms:spatial>South Carolina, United States</dcterms:spatial>
+   <dcterms:subject>Real property--South Carolina--Maps--Early works to 1800</dcterms:subject>
+   <dcterms:subject>Real property--Georgia--Maps--Early works to 1800</dcterms:subject>
+   <dcterms:subject>South Carolina--Administrative and political divisions--Maps--Early works to 1800</dcterms:subject>
+   <dcterms:subject>Georgia--Administrative and political divisions--Maps--Early works to 1800</dcterms:subject>
+   <dcterms:medium>Maps</dcterms:medium>
+   <dcterms:type>Image</dcterms:type>
+   <dcterms:identifier>06_01_008136</dcterms:identifier>
+   <dcterms:rights>http://rightsstatements.org/vocab/NKC/1.0/</dcterms:rights>
+   <dcterms:isPartOf>Richard H. Brown Revolutionary War Map Collection</dcterms:isPartOf>
+   <dcterms:language>English</dcterms:language>
+   <edm:isShownAt>http://cdm16829.contentdm.oclc.org/cdm/ref/collection/p16829coll42/id/168</edm:isShownAt>
+   <edm:preview>http://server16829.contentdm.oclc.org/cgi-bin/thumbnail.exe?CISOROOT=/p16829coll42&amp;CISOPTR=168</edm:preview>
+   <dcterms:provenance>George Washington's Mount Vernon</dcterms:provenance>
+</mdRecord>

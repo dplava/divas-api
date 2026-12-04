@@ -11,11 +11,11 @@ from dateutil.parser import isoparse
 import xml.etree.ElementTree as ET
 from edtf import parse_edtf, text_to_edtf, struct_time_to_date
 
-with open("config.yaml", "r") as file:
-    config = yaml.safe_load(file)
-    
-#directory of Github repositories
-DATA_DIR = "../data"
+#config.yaml, with DIVAS_<KEY> environment overrides (see settings.py)
+from settings import config
+
+#directory of Github repositories (data_dir in config.yaml)
+from settings import DATA_DIR
 #OAI prefix format used for identifiers in OAI results
 PREFIX = "oai:" + config["repository_domain"]
 #number of records returned in a single response
