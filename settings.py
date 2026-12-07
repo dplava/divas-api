@@ -29,7 +29,10 @@ config = load_config()
 
 #directory holding the partner repositories; a relative data_dir is resolved against this file's directory,
 #not the current working directory
-DATA_DIR = os.path.abspath(os.path.join(BASE_DIR, config.get("data_dir", "../data")))
+#DATA_DIR = os.path.abspath(os.path.join(BASE_DIR, config.get("data_dir", "../data")))
+
+#the above creates an unwanted set/identifier structure
+DATA_DIR = config.get("data_dir", "../data")
 
 #name of the status file data_sync.py writes in DATA_DIR after each sync. It is hidden, so it is never served as a record.
 SYNC_STATUS_NAME = ".last-sync.json"

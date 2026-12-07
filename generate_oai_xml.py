@@ -6,7 +6,7 @@ This script operates on the command line for test purposes by providing OAI verb
 Perform minor normalization of ETDF dates and make OAI-PMH more compatible with existing DPLA harvesting services
 """
 
-import os, glob, sys, time, argparse, re, datetime, yaml, base64, json
+import os, glob, sys, time, urllib, argparse, re, datetime, yaml, base64, json
 from dateutil.parser import isoparse
 import xml.etree.ElementTree as ET
 from edtf import parse_edtf, text_to_edtf, struct_time_to_date
@@ -147,6 +147,9 @@ def generate_items(verb, metadataPrefix, node, file_list):
         
         #prepend institutional prefix and turn path structure into colons for unique identifier. 
         components = sequence.split("/")
+        for i, val in enumerate(components):
+            components[i] = urllib.parse.quote(val)
+            
         #print(components)
         set = ":".join(components[0:-1])
         identifier = PREFIX + ":" + ":".join(components)
