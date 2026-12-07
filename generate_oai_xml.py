@@ -6,7 +6,7 @@ This script operates on the command line for test purposes by providing OAI verb
 Perform minor normalization of ETDF dates and make OAI-PMH more compatible with existing DPLA harvesting services
 """
 
-import os, glob, sys, time, urllib, argparse, re, datetime, yaml, base64, json
+import os, glob, sys, time, urllib.parse, argparse, re, datetime, yaml, base64, json
 from dateutil.parser import isoparse
 import xml.etree.ElementTree as ET
 from edtf import parse_edtf, text_to_edtf, struct_time_to_date
@@ -61,10 +61,9 @@ def list_identifiers_records(request_attrs, parameters):
     root = construct_dom(request_attrs, parameters["metadataPrefix"])
     
     file_list = get_file_list(parameters["set"], parameters["from"], parameters["until"])
+    total = len(file_list)
     
-    if len(file_list) > 0:
-        total = len(file_list)
-        
+    if total > 0:
         node = ET.Element(request_attrs["verb"])
         
         #if there are more files than the ROWS constant, then split into number of rows, with an index established by the resumptionToken, which should be an integer value
@@ -129,9 +128,8 @@ def process_dates(files, fromDate, untilDate):
         #get modification date in epoch time and ensure it is before the start and end date.
         modified = os.path.getmtime(path)
         
-        if modified >= fromDate and modified <= untilDate:
-            file_list.append(path)
-        
+        if modified >= fromDate and modified <= untilDate:         
+            file_list.append(path)        
             
     return file_list
 
@@ -217,7 +215,7 @@ def list_sets(request_attrs):
     
     #iterate through DATA_DIR and evaluate whether there are folders in the Github repo that can represent sets or if the set is for the entire organization
     sets = []
-    for org in os.scandir(DATA_DIR):    
+    for org in os.scandir(DATA_DIR):
         if os.path.isdir(org):
             list = os.scandir(os.path.join(DATA_DIR, org))
             
@@ -225,7 +223,8 @@ def list_sets(request_attrs):
             
             for item in list:
                 if os.path.isdir(item) and not item.name.startswith("."):
-                    collections.append(item.name)
+                    collection = urllib.parse.quote(item.name)
+                    collections.append(collection)
                     
             if len(collections) > 0:
                 for collection in collections:
